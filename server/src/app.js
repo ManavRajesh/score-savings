@@ -11,21 +11,43 @@ import { createHealthRouter } from './routes/health.js';
 import { createPreviewRouter } from './routes/preview.js';
 import { createProgressRouter } from './routes/progress.js';
 
+function normalizeOrigin(origin) {
+  return origin ? origin.trim().replace(/\/+$/, '') : '';
+}
+
+function buildAllowedOrigins() {
+  const origins = new Set([
+    normalizeOrigin(process.env.CLIENT_ORIGIN || 'http://localhost:5173'),
+  ]);
+
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    origins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+
+  return origins;
+}
+
 export function createApp({ db = defaultPool, rateLimits } = {}) {
   const app = express();
+  // Trust the first proxy hop (Vercel / Render / Railway) so rate limiting uses client IP.
+  app.set('trust proxy', 1);
 
-  const clientOrigin = (
-    process.env.CLIENT_ORIGIN || 'http://localhost:5173'
-  )
-    .trim()
-    .replace(/\/+$/, '');
+  const allowedOrigins = buildAllowedOrigins();
   const { getLimiter, postLimiter, previewLimiter, eventsLimiter } =
     createRateLimiters(rateLimits);
 
   app.use(helmet());
   app.use(
     cors({
-      origin: clientOrigin,
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(normalizeOrigin(origin))) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       methods: ['GET', 'POST', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-Device-Id', 'Idempotency-Key'],
     })

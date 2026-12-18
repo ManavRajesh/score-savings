@@ -29,15 +29,16 @@ export function getDeviceId() {
   }
 }
 
-function getBaseUrl() {
-  return (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(
-    /\/+$/,
-    ''
-  );
+export function getApiBaseUrl() {
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured !== undefined) {
+    return configured.replace(/\/+$/, '');
+  }
+  return import.meta.env.DEV ? 'http://localhost:4000' : '';
 }
 
 export async function apiFetch(path, { method = 'GET', body, headers = {}, signal } = {}) {
-  const url = `${getBaseUrl()}${path}`;
+  const url = `${getApiBaseUrl()}${path}`;
   const requestHeaders = {
     'X-Device-Id': getDeviceId(),
     ...headers,

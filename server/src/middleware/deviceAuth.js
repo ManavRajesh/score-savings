@@ -36,6 +36,16 @@ export function deviceAuth(db) {
         return next(err);
       }
 
+      if (!db) {
+        return next(
+          new AppError(
+            503,
+            'DATABASE_NOT_CONFIGURED',
+            'Database is not configured. Set DATABASE_URL and run migrations.'
+          )
+        );
+      }
+
       try {
         req.profileId = await upsertProfileByDeviceId(db, req.validatedDeviceId);
         return next();

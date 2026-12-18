@@ -1,4 +1,4 @@
-import { getDeviceId } from '../api/client.js';
+import { getApiBaseUrl, getDeviceId } from '../api/client.js';
 
 const ALLOWED_EVENTS = new Set([
   'assessment_started',
@@ -23,11 +23,7 @@ function sanitizeProperties(raw) {
 }
 
 function getEventsUrl() {
-  const base = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(
-    /\/+$/,
-    ''
-  );
-  return `${base}/v1/events`;
+  return `${getApiBaseUrl()}/v1/events`;
 }
 
 export function createAnalyticsClient({

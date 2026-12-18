@@ -64,6 +64,14 @@ export function createEventsRouter({ db, getLimiter, eventsLimiter }) {
           );
         }
 
+        if (!db) {
+          throw new AppError(
+            503,
+            'DATABASE_NOT_CONFIGURED',
+            'Database is not configured. Set DATABASE_URL and run migrations.'
+          );
+        }
+
         const profileId = await upsertProfileByDeviceId(db, deviceCheck.data);
         const accepted = await insertEvents(db, {
           profileId,
@@ -79,6 +87,13 @@ export function createEventsRouter({ db, getLimiter, eventsLimiter }) {
 
   router.get('/v1/funnel', getLimiter, async (_req, res, next) => {
     try {
+      if (!db) {
+        throw new AppError(
+          503,
+          'DATABASE_NOT_CONFIGURED',
+          'Database is not configured. Set DATABASE_URL and run migrations.'
+        );
+      }
       const funnel = await getFunnelCounts(db, EVENT_NAMES);
       return res.status(200).json(funnel);
     } catch (err) {

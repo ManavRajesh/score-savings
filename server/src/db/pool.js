@@ -12,7 +12,7 @@ export function createPool(connectionString = process.env.DATABASE_URL) {
 
   return new Pool({
     connectionString,
-    max: 10,
+    max: process.env.VERCEL ? 3 : 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
   });
