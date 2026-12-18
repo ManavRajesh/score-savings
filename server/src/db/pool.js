@@ -3,7 +3,11 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
-export function createPool(connectionString = process.env.DATABASE_URL) {
+export function getDatabaseUrl() {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+}
+
+export function createPool(connectionString = getDatabaseUrl()) {
   if (!connectionString) {
     throw new Error(
       'DATABASE_URL environment variable is required. Copy .env.example to .env.'
@@ -18,6 +22,7 @@ export function createPool(connectionString = process.env.DATABASE_URL) {
   });
 }
 
-export const pool = process.env.DATABASE_URL
-  ? createPool(process.env.DATABASE_URL)
+const defaultConnectionString = getDatabaseUrl();
+export const pool = defaultConnectionString
+  ? createPool(defaultConnectionString)
   : null;
