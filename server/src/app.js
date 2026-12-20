@@ -16,9 +16,16 @@ function normalizeOrigin(origin) {
 }
 
 function buildAllowedOrigins() {
-  const origins = new Set([
-    normalizeOrigin(process.env.CLIENT_ORIGIN || 'http://localhost:5173'),
-  ]);
+  const origins = new Set();
+
+  for (const origin of (
+    process.env.CLIENT_ORIGIN || 'http://localhost:5173'
+  ).split(',')) {
+    const normalized = normalizeOrigin(origin);
+    if (normalized) {
+      origins.add(normalized);
+    }
+  }
 
   if (process.env.VERCEL_URL) {
     origins.add(`https://${process.env.VERCEL_URL}`);
