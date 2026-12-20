@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchProgress } from '../api/client.js';
+import {
+  fetchProgress,
+  updateAssessmentAction,
+} from '../api/client.js';
 import { track } from '../utils/analytics.js';
-import { formatBps, formatINR } from '../utils/money.js';
+import { formatINR } from '../utils/money.js';
 import ScoreChart from './ScoreChart.jsx';
+
+const PRIORITY_LABELS = {
+  high: 'Address first',
+  medium: 'Review',
+  ongoing: 'Keep up',
+};
 
 export default function ProgressView({ onNavigateCoach }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [updatingActions, setUpdatingActions] = useState({});
 
   const loadProgress = useCallback(async (signal) => {
     setLoading(true);
@@ -37,6 +48,38 @@ export default function ProgressView({ onNavigateCoach }) {
     return () => controller.abort();
   }, [loadProgress]);
 
+  async function handleActionToggle(action, completed) {
+    if (!data?.latestAssessmentId || updatingActions[action.id]) {
+      return;
+    }
+
+    setActionError(null);
+    setUpdatingActions((current) => ({ ...current, [action.id]: true }));
+    try {
+      const result = await updateAssessmentAction(
+        data.latestAssessmentId,
+        action.id,
+        completed
+      );
+      setData((current) => {
+        const latestPlan = current.latestPlan.map((item) =>
+          item.id === result.id ? { ...item, completed: result.completed } : item
+        );
+        return {
+          ...current,
+          latestPlan,
+          nextAction: latestPlan.find((item) => !item.completed) ?? null,
+        };
+      });
+    } catch (err) {
+      setActionError(
+        err?.message || 'Could not update this action. Please try again.'
+      );
+    } finally {
+      setUpdatingActions((current) => ({ ...current, [action.id]: false }));
+    }
+  }
+
   if (loading) {
     return (
       <section className="card" aria-busy="true">
@@ -65,10 +108,10 @@ export default function ProgressView({ onNavigateCoach }) {
   if (!data || data.count === 0) {
     return (
       <section className="card">
-        <h2>No saved assessments yet</h2>
+        <h2>No score reports saved yet</h2>
         <p className="mut">
-          Calculate your score on the Coach tab and click &ldquo;Save to my
-          progress&rdquo; each month to track score growth and loan savings.
+          Enter the score and date shown on your credit report, save your first
+          plan, and add later reports to compare your actual reported scores.
         </p>
         <div className="save-bar">
           <button
@@ -76,7 +119,7 @@ export default function ProgressView({ onNavigateCoach }) {
             className="save-btn"
             onClick={onNavigateCoach}
           >
-            Go to Coach
+            Create your first plan
           </button>
         </div>
       </section>
@@ -89,75 +132,115 @@ export default function ProgressView({ onNavigateCoach }) {
     firstScore,
     latestScore,
     scoreDelta,
-    cumulativeSavingMonthlyPaise,
-    cumulativeSavingTotalPaise,
-    firstRateBps,
-    latestRateBps,
-    nextAction,
+    latestPlan,
   } = data;
 
   const deltaLabel =
     scoreDelta > 0
-      ? `+${scoreDelta} pts since first assessment`
+      ? `+${scoreDelta} points since your first saved report`
       : scoreDelta < 0
-        ? `${scoreDelta} pts since first assessment`
-        : 'Same score as first assessment';
+        ? `${scoreDelta} points since your first saved report`
+        : 'No difference from your first saved report';
 
-  const actionTitle =
-    nextAction?.paydownPaise > 0
-      ? `${nextAction.title}: pay down about ${formatINR(nextAction.paydownPaise)}`
-      : nextAction?.title;
+  const completedCount = latestPlan.filter((action) => action.completed).length;
 
   return (
     <div className="progress-stack">
-      <section className="card" aria-label="Score over time and cumulative savings">
+      <section className="card" aria-label="Scores entered from credit reports">
         <div className="progress-header">
           <div>
-            <div className="mut">Cumulative rupee saving vs. first assessment</div>
-            <div className="big">{formatINR(cumulativeSavingTotalPaise)}</div>
+            <div className="mut">Scores entered from your reports</div>
+            <div className="big">
+              {firstScore} → {latestScore}
+            </div>
             <div className="mut">
-              {count === 1
-                ? '1 assessment saved. Save another next month to measure your savings progress.'
-                : cumulativeSavingTotalPaise > 0
-                  ? `${formatINR(cumulativeSavingMonthlyPaise)}/month saved (${formatBps(firstRateBps)} to ${formatBps(latestRateBps)})`
-                  : 'Score changes have not crossed into a lower rate band yet.'}
+              {count} {count === 1 ? 'report' : 'reports'} saved · {deltaLabel}
             </div>
           </div>
           <div className="progress-stat">
-            <span className="mut">Score change</span>
-            <strong>
-              {firstScore} → {latestScore}
-            </strong>
-            <span className="mut">{deltaLabel}</span>
+            <span className="mut">Latest score entered</span>
+            <strong>{latestScore}</strong>
+            <span className="mut">Not independently verified</span>
           </div>
         </div>
-
         <ScoreChart points={points} />
+        <p className="note">
+          This timeline reflects scores and report dates entered by you. It does
+          not estimate future scores or confirm bureau records.
+        </p>
       </section>
 
-      {nextAction && (
-        <section className="card" aria-label="Next action">
-          <div className="row">
-            <h2 style={{ margin: 0 }}>Next action</h2>
-            <span className="gain">
-              {nextAction.estimatedGain > 0
-                ? `+${nextAction.estimatedGain} pts`
-                : 'Protects score'}
-            </span>
+      <section className="card" aria-label="Latest saved action plan">
+        <div className="row">
+          <h2 style={{ margin: 0 }}>Your action checklist</h2>
+          <span className="mut">
+            {completedCount} of {latestPlan.length} complete
+          </span>
+        </div>
+        <p className="mut">
+          Mark steps complete as you work through your latest saved plan.
+        </p>
+
+        {actionError && (
+          <div className="banner error" role="alert">
+            {actionError}
           </div>
-          <p className="next-action-title">{actionTitle}</p>
-          <p className="mut">{nextAction.timeframe}</p>
-          <div className="save-bar">
-            <button
-              type="button"
-              className="save-btn"
-              onClick={onNavigateCoach}
-            >
-              Save a new assessment
-            </button>
-          </div>
-        </section>
-      )}
+        )}
+
+        {latestPlan.length === 0 ? (
+          <p className="mut">
+            No open recommendations from the latest report details.
+          </p>
+        ) : (
+          latestPlan.map((action) => {
+            const title =
+              action.paydownPaise > 0
+                ? `${action.title} (about ${formatINR(action.paydownPaise)})`
+                : action.title;
+            return (
+              <div className="act progress-action" key={action.id}>
+                <div className="row">
+                  <strong className={action.completed ? 'completed-action' : ''}>
+                    {title}
+                  </strong>
+                  <span className={`priority priority-${action.priority}`}>
+                    {PRIORITY_LABELS[action.priority]}
+                  </span>
+                </div>
+                <p className="mut">{action.reason}</p>
+                <ol>
+                  {action.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <span className="when">{action.timeframe}</span>
+                <label className="action-check">
+                  <input
+                    type="checkbox"
+                    aria-label={`Mark ${action.title} complete`}
+                    checked={action.completed}
+                    disabled={Boolean(updatingActions[action.id])}
+                    onChange={(event) =>
+                      handleActionToggle(action, event.target.checked)
+                    }
+                  />
+                  Mark as complete
+                </label>
+              </div>
+            );
+          })
+        )}
+
+        <div className="save-bar">
+          <button
+            type="button"
+            className="save-btn"
+            onClick={onNavigateCoach}
+          >
+            Add an updated report
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

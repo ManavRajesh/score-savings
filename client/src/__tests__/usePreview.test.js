@@ -4,13 +4,12 @@ import { usePreview } from '../hooks/usePreview.js';
 
 const BASE_PAYLOAD = {
   score: 690,
+  reportDate: '2026-12-01',
   lateCount: 1,
   limitPaise: 20_000_000,
   utilisationPct: 65,
   oldestAccountYears: 2,
   enquiries6m: 3,
-  loanPaise: 500_000_000,
-  tenureYears: 20,
 };
 
 describe('usePreview', () => {
@@ -27,7 +26,7 @@ describe('usePreview', () => {
   it('debounces rapid input changes by 300ms and sends only the latest request', async () => {
     fetch.mockResolvedValue({
       ok: true,
-      json: async () => ({ projectedScore: 760 }),
+      json: async () => ({ plan: [{ id: 'protect-payment-history' }] }),
     });
 
     const { result, rerender } = renderHook(
@@ -49,7 +48,9 @@ describe('usePreview', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     const bodySent = JSON.parse(fetch.mock.calls[0][1].body);
     expect(bodySent.score).toBe(710);
-    expect(result.current.data).toEqual({ projectedScore: 760 });
+    expect(result.current.data).toEqual({
+      plan: [{ id: 'protect-payment-history' }],
+    });
     expect(result.current.loading).toBe(false);
   });
 
@@ -63,7 +64,7 @@ describe('usePreview', () => {
         signals.push(init.signal);
         return Promise.resolve({
           ok: true,
-          json: async () => ({ projectedScore: 751 }),
+            json: async () => ({ plan: [{ id: 'protect-payment-history' }] }),
         });
       })
       .mockImplementationOnce((_url, init) => {
@@ -88,7 +89,9 @@ describe('usePreview', () => {
     await act(async () => {
       vi.advanceTimersByTime(300);
     });
-    expect(result.current.data).toEqual({ projectedScore: 751 });
+    expect(result.current.data).toEqual({
+      plan: [{ id: 'protect-payment-history' }],
+    });
 
     // Start second preview (remains in-flight)
     rerender({ payload: { ...BASE_PAYLOAD, score: 700 } });
@@ -96,7 +99,9 @@ describe('usePreview', () => {
       vi.advanceTimersByTime(300);
     });
     expect(result.current.loading).toBe(true);
-    expect(result.current.data).toEqual({ projectedScore: 751 });
+    expect(result.current.data).toEqual({
+      plan: [{ id: 'protect-payment-history' }],
+    });
     expect(signals[1].aborted).toBe(false);
 
     // Change inputs again and trigger third preview: second signal must abort
@@ -107,7 +112,7 @@ describe('usePreview', () => {
     await act(async () => {
       resolveFirst({
         ok: true,
-        json: async () => ({ projectedScore: 999 }),
+        json: async () => ({ plan: [{ id: 'wrong-stale-result' }] }),
       });
     });
 
@@ -115,15 +120,19 @@ describe('usePreview', () => {
       vi.advanceTimersByTime(300);
     });
     expect(result.current.loading).toBe(true);
-    expect(result.current.data).toEqual({ projectedScore: 751 });
+    expect(result.current.data).toEqual({
+      plan: [{ id: 'protect-payment-history' }],
+    });
 
     await act(async () => {
       resolveSecond({
         ok: true,
-        json: async () => ({ projectedScore: 781 }),
+        json: async () => ({ plan: [{ id: 'lower-utilisation' }] }),
       });
     });
     expect(result.current.loading).toBe(false);
-    expect(result.current.data).toEqual({ projectedScore: 781 });
+    expect(result.current.data).toEqual({
+      plan: [{ id: 'lower-utilisation' }],
+    });
   });
 });

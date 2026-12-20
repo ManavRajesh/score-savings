@@ -6,16 +6,16 @@ import { setupTestDb, truncateTestTables } from './helpers/testDb.js';
 
 const DEVICE_A = '11111111-1111-4111-8111-111111111111';
 const DEVICE_B = '22222222-2222-4222-8222-222222222222';
+const REPORT_DATE = new Date().toISOString().slice(0, 10);
 
 const VALID_BODY = {
   score: 690,
+  reportDate: REPORT_DATE,
   lateCount: 1,
   limitPaise: 20_000_000,
   utilisationPct: 65,
   oldestAccountYears: 2,
   enquiries6m: 3,
-  loanPaise: 500_000_000,
-  tenureYears: 20,
 };
 
 let testPool;
@@ -37,18 +37,18 @@ afterAll(async () => {
 });
 
 describe('GET /v1/config', () => {
-  it('returns rate bands, input limits, and tenure range', async () => {
+  it('returns report input limits and the recommended utilization target', async () => {
     const res = await request(app).get('/v1/config');
 
     expect(res.status).toBe(200);
-    expect(res.body.bands).toHaveLength(5);
     expect(res.body.inputLimits.score).toEqual({ min: 300, max: 900 });
-    expect(res.body.tenureRange).toEqual({ min: 5, max: 30, default: 20 });
+    expect(res.body.inputLimits.loanPaise).toBeUndefined();
+    expect(res.body.recommendedUtilisationPct).toBe(30);
   });
 });
 
 describe('POST /v1/preview', () => {
-  it('returns 200 with assessment output without writing any database rows', async () => {
+  it('returns a practical plan without predicting score gains or writing database rows', async () => {
     const res = await request(app)
       .post('/v1/preview')
       .set('X-Device-Id', DEVICE_A)
@@ -56,12 +56,16 @@ describe('POST /v1/preview', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.id).toBeUndefined();
-    expect(res.body.projectedScore).toBe(751);
-    expect(res.body.cappedAt900).toBe(false);
-    expect(res.body.alreadyInTopBand).toBe(false);
-    expect(res.body.plan.map((a) => a.estimatedGain)).toEqual([32, 25, 4, 0, 0]);
-    expect(res.body.savings.savingMonthlyPaise).toBe(324_030);
-    expect(res.body.savings.savingTotalPaise).toBe(324_030 * 240);
+    expect(res.body.plan.map((action) => action.id)).toEqual([
+      'protect-payment-history',
+      'lower-utilisation',
+      'review-report',
+      'pause-applications',
+      'keep-oldest-account',
+    ]);
+    expect(res.body.plan[1].paydownPaise).toBe(7_000_000);
+    expect(res.body.projectedScore).toBeUndefined();
+    expect(res.body.savings).toBeUndefined();
 
     const assessmentsCount = await testPool.query(
       'SELECT COUNT(*)::int AS cnt FROM assessments'
@@ -90,7 +94,7 @@ describe('POST /v1/preview', () => {
 });
 
 describe('POST /v1/assessments', () => {
-  it('creates an assessment and returns 201 with integer paise values', async () => {
+  it('saves the entered report facts and an open action checklist', async () => {
     const res = await request(app)
       .post('/v1/assessments')
       .set('X-Device-Id', DEVICE_A)
@@ -99,18 +103,20 @@ describe('POST /v1/assessments', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.id).toBeTypeOf('string');
-    expect(res.body.projectedScore).toBe(751);
-    expect(res.body.cappedAt900).toBe(false);
-    expect(res.body.alreadyInTopBand).toBe(false);
-    expect(res.body.plan.map((a) => a.estimatedGain)).toEqual([32, 25, 4, 0, 0]);
+    expect(res.body.input.score).toBe(690);
+    expect(res.body.input.reportDate).toBe(REPORT_DATE);
+    expect(res.body.plan.map((action) => action.completed)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(res.body.projectedScore).toBeUndefined();
+    expect(res.body.savings).toBeUndefined();
 
-    // Verify pg BIGINT columns were converted to JS numbers
+    // Verify pg BIGINT columns were converted to JS Numbers
     expect(typeof res.body.input.limitPaise).toBe('number');
-    expect(typeof res.body.input.loanPaise).toBe('number');
-    expect(typeof res.body.savings.savingMonthlyPaise).toBe('number');
-    expect(typeof res.body.savings.savingTotalPaise).toBe('number');
-    expect(res.body.savings.savingMonthlyPaise).toBe(324_030);
-    expect(res.body.savings.savingTotalPaise).toBe(324_030 * 240);
 
     // Never leak device_id or profile_id
     expect(JSON.stringify(res.body)).not.toContain(DEVICE_A);
@@ -125,13 +131,12 @@ describe('POST /v1/assessments', () => {
       .send({
         ...VALID_BODY,
         score: 250,
-        tenureYears: 40,
       });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details.map((d) => d.path)).toEqual(
-      expect.arrayContaining(['score', 'tenureYears'])
+      expect.arrayContaining(['score'])
     );
   });
 
@@ -305,6 +310,42 @@ describe('GET /v1/assessments/:id and pagination', () => {
     expect(page3.body.items.map((x) => x.id)).toEqual([createdIds[0]]);
     expect(page3.body.nextCursor).toBeNull();
   });
+
+  it('lets only the owning device update actions in a saved plan', async () => {
+    const created = await request(app)
+      .post('/v1/assessments')
+      .set('X-Device-Id', DEVICE_A)
+      .set('Idempotency-Key', 'idem-action-status-001')
+      .send(VALID_BODY);
+
+    const actionId = 'lower-utilisation';
+    const completed = await request(app)
+      .patch(`/v1/assessments/${created.body.id}/actions/${actionId}`)
+      .set('X-Device-Id', DEVICE_A)
+      .send({ completed: true });
+
+    expect(completed.status).toBe(200);
+    expect(completed.body).toEqual({ id: actionId, completed: true });
+
+    const ownAssessment = await request(app)
+      .get(`/v1/assessments/${created.body.id}`)
+      .set('X-Device-Id', DEVICE_A);
+    expect(
+      ownAssessment.body.plan.find((action) => action.id === actionId).completed
+    ).toBe(true);
+
+    const otherDevice = await request(app)
+      .patch(`/v1/assessments/${created.body.id}/actions/${actionId}`)
+      .set('X-Device-Id', DEVICE_B)
+      .send({ completed: false });
+    expect(otherDevice.status).toBe(404);
+
+    const unknownAction = await request(app)
+      .patch(`/v1/assessments/${created.body.id}/actions/not-a-real-action`)
+      .set('X-Device-Id', DEVICE_A)
+      .send({ completed: true });
+    expect(unknownAction.status).toBe(400);
+  });
 });
 
 describe('rate limiting', () => {
@@ -351,20 +392,18 @@ describe('GET /v1/progress', () => {
       firstScore: null,
       latestScore: null,
       scoreDelta: 0,
-      cumulativeSavingMonthlyPaise: 0,
-      cumulativeSavingTotalPaise: 0,
-      firstRateBps: null,
-      latestRateBps: null,
+      latestAssessmentId: null,
+      latestPlan: [],
       nextAction: null,
     });
   });
 
-  it('tracks chronological score points, savings vs first assessment, and next open action', async () => {
+  it('tracks entered report scores and the current open action checklist', async () => {
     await request(app)
       .post('/v1/assessments')
       .set('X-Device-Id', DEVICE_A)
       .set('Idempotency-Key', 'idem-prog-0001')
-      .send(VALID_BODY);
+      .send({ ...VALID_BODY, reportDate: '2026-10-01' });
 
     // Month 2: user cleared late payment and lowered utilisation, score rose 690 -> 751
     await request(app)
@@ -373,6 +412,7 @@ describe('GET /v1/progress', () => {
       .set('Idempotency-Key', 'idem-prog-0002')
       .send({
         ...VALID_BODY,
+        reportDate: '2026-11-01',
         score: 751,
         lateCount: 0,
         utilisationPct: 25,
@@ -393,15 +433,17 @@ describe('GET /v1/progress', () => {
     expect(res.status).toBe(200);
     expect(res.body.count).toBe(2);
     expect(res.body.points.map((p) => p.score)).toEqual([690, 751]);
+    expect(res.body.points.map((p) => p.reportDate)).toEqual([
+      '2026-10-01',
+      '2026-11-01',
+    ]);
     expect(res.body.firstScore).toBe(690);
     expect(res.body.latestScore).toBe(751);
     expect(res.body.scoreDelta).toBe(61);
-    expect(res.body.firstRateBps).toBe(975);
-    expect(res.body.latestRateBps).toBe(875);
-    expect(res.body.cumulativeSavingMonthlyPaise).toBe(324_030);
-    expect(res.body.cumulativeSavingTotalPaise).toBe(324_030 * 240);
-    expect(res.body.nextAction.id).toBe('pause-enquiries');
-    expect(res.body.nextAction.estimatedGain).toBe(4);
+    expect(res.body.latestPlan.every((action) => !action.completed)).toBe(true);
+    expect(res.body.nextAction.id).toBe('review-report');
+    expect(res.body.projectedScore).toBeUndefined();
+    expect(res.body.cumulativeSavingTotalPaise).toBeUndefined();
   });
 });
 
@@ -413,7 +455,7 @@ describe('POST /v1/events & GET /v1/funnel', () => {
       .send({
         events: [
           { name: 'assessment_started', properties: {} },
-          { name: 'assessment_completed', properties: { hasSavings: true } },
+          { name: 'assessment_completed', properties: {} },
           {
             name: 'action_expanded',
             properties: { actionId: 'lower-utilisation', expanded: true },

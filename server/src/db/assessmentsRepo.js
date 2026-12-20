@@ -1,15 +1,10 @@
-import { z } from 'zod';
 import { assess } from '../engine/assess.js';
 import { AppError } from '../middleware/errorHandler.js';
 
-const cursorSchema = z
-  .object({
-    createdAt: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
-    id: z.string().uuid(),
-  })
-  .strict();
+const cursorSchema = {
+  createdAt: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/,
+  id: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+};
 
 function encodeCursor({ createdAt, id }) {
   return Buffer.from(JSON.stringify({ createdAt, id }), 'utf8').toString(
@@ -21,59 +16,71 @@ function decodeCursor(cursor) {
   try {
     const raw = Buffer.from(cursor, 'base64url').toString('utf8');
     const parsed = JSON.parse(raw);
-    return cursorSchema.parse(parsed);
+    if (
+      typeof parsed.createdAt !== 'string' ||
+      !cursorSchema.createdAt.test(parsed.createdAt) ||
+      typeof parsed.id !== 'string' ||
+      !cursorSchema.id.test(parsed.id)
+    ) {
+      throw new Error('Invalid cursor');
+    }
+    return parsed;
   } catch {
     throw new AppError(400, 'INVALID_CURSOR', 'Invalid pagination cursor');
   }
 }
 
-/**
- * Maps a database assessment row to the API response shape.
- * Explicitly converts pg BIGINT strings to JS Numbers (all validated inputs fit safely).
- */
-function mapAssessmentRow(row, precomputedResult = null) {
+function mapAssessmentRow(row) {
   const input = {
     score: row.score,
+    reportDate: String(row.report_date).slice(0, 10),
     lateCount: row.late_count,
     limitPaise: Number(row.limit_paise),
     utilisationPct: row.utilisation_pct,
     oldestAccountYears: row.oldest_account_years,
     enquiries6m: row.enquiries_6m,
-    loanPaise: Number(row.loan_paise),
-    tenureYears: row.tenure_years,
   };
-
-  const derived = precomputedResult ?? assess(input);
 
   return {
     id: row.id,
     createdAt: row.created_at_iso,
+    reportDate: input.reportDate,
     input,
-    plan: derived.plan,
-    totalGain: derived.totalGain,
-    projectedScore: row.projected_score,
-    cappedAt900: derived.cappedAt900,
-    alreadyInTopBand: derived.alreadyInTopBand,
-    savings: {
-      currentRateBps: row.current_rate_bps,
-      projectedRateBps: row.projected_rate_bps,
-      savingMonthlyPaise: Number(row.saving_monthly_paise),
-      savingTotalPaise: Number(row.saving_total_paise),
-    },
+    plan: assess(input).plan,
   };
 }
 
 const ASSESSMENT_COLUMNS = `
-  id, score, late_count, limit_paise, utilisation_pct,
-  oldest_account_years, enquiries_6m, loan_paise, tenure_years,
-  projected_score, current_rate_bps, projected_rate_bps,
-  saving_monthly_paise, saving_total_paise,
+  id, score, report_date, late_count, limit_paise, utilisation_pct,
+  oldest_account_years, enquiries_6m,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_iso
 `;
 
+async function getActionStatuses(db, { profileId, assessmentId }) {
+  const { rows } = await db.query(
+    `SELECT action_id, completed_at
+     FROM assessment_actions
+     WHERE profile_id = $1 AND assessment_id = $2`,
+    [profileId, assessmentId]
+  );
+
+  return new Map(
+    rows.map((row) => [row.action_id, row.completed_at !== null])
+  );
+}
+
+function withActionStatuses(assessment, statuses) {
+  return {
+    ...assessment,
+    plan: assessment.plan.map((action) => ({
+      ...action,
+      completed: statuses.get(action.id) ?? false,
+    })),
+  };
+}
+
 /**
  * Atomically creates an assessment or replays a stored idempotent response inside one transaction.
- * Relies on the (profile_id, key) primary key conflict rather than check-then-insert.
  */
 export async function createAssessmentWithIdempotency(
   db,
@@ -84,8 +91,6 @@ export async function createAssessmentWithIdempotency(
   try {
     await client.query('BEGIN');
 
-    // Concurrent requests with the same (profile_id, key) block on the PK index lock
-    // until the first transaction commits or rolls back.
     const claim = await client.query(
       `INSERT INTO idempotency_keys (profile_id, key, request_hash, response_status, response_body)
        VALUES ($1, $2, $3, 201, '{}'::jsonb)
@@ -129,32 +134,35 @@ export async function createAssessmentWithIdempotency(
 
     const inserted = await client.query(
       `INSERT INTO assessments (
-         profile_id, score, late_count, limit_paise, utilisation_pct,
-         oldest_account_years, enquiries_6m, loan_paise, tenure_years,
-         projected_score, current_rate_bps, projected_rate_bps,
-         saving_monthly_paise, saving_total_paise
+         profile_id, score, report_date, late_count, limit_paise,
+         utilisation_pct, oldest_account_years, enquiries_6m
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING ${ASSESSMENT_COLUMNS}`,
       [
         profileId,
         input.score,
+        input.reportDate,
         input.lateCount,
         input.limitPaise,
         input.utilisationPct,
         input.oldestAccountYears,
         input.enquiries6m,
-        input.loanPaise,
-        input.tenureYears,
-        result.projectedScore,
-        result.savings.currentRateBps,
-        result.savings.projectedRateBps,
-        result.savings.savingMonthlyPaise,
-        result.savings.savingTotalPaise,
       ]
     );
 
-    const body = mapAssessmentRow(inserted.rows[0], result);
+    for (const action of result.plan) {
+      await client.query(
+        `INSERT INTO assessment_actions (assessment_id, profile_id, action_id)
+         VALUES ($1, $2, $3)`,
+        [inserted.rows[0].id, profileId, action.id]
+      );
+    }
+
+    const body = withActionStatuses(
+      mapAssessmentRow(inserted.rows[0]),
+      new Map()
+    );
 
     await client.query(
       `UPDATE idempotency_keys
@@ -173,6 +181,28 @@ export async function createAssessmentWithIdempotency(
   }
 }
 
+export async function setAssessmentActionStatus(
+  db,
+  { profileId, assessmentId, actionId, completed }
+) {
+  const { rows } = await db.query(
+    `UPDATE assessment_actions
+     SET completed_at = CASE WHEN $4 THEN NOW() ELSE NULL END
+     WHERE profile_id = $1 AND assessment_id = $2 AND action_id = $3
+     RETURNING action_id, completed_at`,
+    [profileId, assessmentId, actionId, completed]
+  );
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return {
+    id: rows[0].action_id,
+    completed: rows[0].completed_at !== null,
+  };
+}
+
 export async function getAssessmentById(db, { profileId, id }) {
   const { rows } = await db.query(
     `SELECT ${ASSESSMENT_COLUMNS}
@@ -185,7 +215,11 @@ export async function getAssessmentById(db, { profileId, id }) {
     return null;
   }
 
-  return mapAssessmentRow(rows[0]);
+  const assessment = mapAssessmentRow(rows[0]);
+  return withActionStatuses(
+    assessment,
+    await getActionStatuses(db, { profileId, assessmentId: id })
+  );
 }
 
 export async function listAssessments(db, { profileId, limit, cursor }) {
@@ -235,10 +269,15 @@ export async function listProgressAssessments(db, { profileId, limit = 200 }) {
     `SELECT ${ASSESSMENT_COLUMNS}
      FROM assessments
      WHERE profile_id = $1
-     ORDER BY created_at ASC, id ASC
+     ORDER BY report_date DESC, created_at DESC
      LIMIT $2`,
     [profileId, limit]
   );
 
-  return rows.map((row) => mapAssessmentRow(row));
+  return rows.reverse().map((row) => mapAssessmentRow(row));
+}
+
+export async function getProgressActions(db, { profileId, assessmentId, plan }) {
+  const statuses = await getActionStatuses(db, { profileId, assessmentId });
+  return withActionStatuses({ plan }, statuses).plan;
 }

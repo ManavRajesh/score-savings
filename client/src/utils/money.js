@@ -25,10 +25,3 @@ export function formatINR(paise) {
   }
   return inrFormatter.format(Math.round(numeric / 100));
 }
-
-/**
- * Formats integer basis points as a clean annual percentage (e.g. 850 -> "8.5%").
- */
-export function formatBps(bps) {
-  return `${Number((Number(bps) / 100).toFixed(2))}%`;
-}

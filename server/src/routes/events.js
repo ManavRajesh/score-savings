@@ -18,7 +18,6 @@ const eventPropertiesSchema = z
   .object({
     actionId: z.string().min(1).max(64).optional(),
     expanded: z.boolean().optional(),
-    hasSavings: z.boolean().optional(),
     count: z.number().int().min(0).max(1000).optional(),
   })
   .strict()

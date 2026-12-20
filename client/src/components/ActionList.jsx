@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { formatINR } from '../utils/money.js';
 
+const PRIORITY_LABELS = {
+  high: 'Address first',
+  medium: 'Review',
+  ongoing: 'Keep up',
+};
+
 export default function ActionList({ plan, onActionExpand }) {
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -16,16 +22,19 @@ export default function ActionList({ plan, onActionExpand }) {
 
   return (
     <div>
-      <h2>Do these, in this order</h2>
+      <h2>Your recommended next steps</h2>
       {plan.length === 0 ? (
-        <p className="mut">No actions needed for the current inputs.</p>
+        <p className="mut">
+          No specific actions were identified from these details. Keep paying on
+          time and review your report regularly.
+        </p>
       ) : (
         plan.map((action) => {
           const isExpanded = Boolean(expandedIds[action.id]);
-          const title =
-            action.paydownPaise && action.paydownPaise > 0
-              ? `${action.title}: pay down about ${formatINR(action.paydownPaise)}`
-              : action.title;
+          const amount =
+            action.paydownPaise > 0
+              ? ` (about ${formatINR(action.paydownPaise)})`
+              : '';
 
           return (
             <div className="act" key={action.id}>
@@ -35,14 +44,25 @@ export default function ActionList({ plan, onActionExpand }) {
                 aria-expanded={isExpanded}
                 onClick={() => toggleAction(action.id)}
               >
-                <span className="act-title">{title}</span>
-                <span className="gain">
-                  {action.estimatedGain > 0
-                    ? `+${action.estimatedGain} pts`
-                    : 'Protects score'}
+                <span className="act-title">
+                  {action.title}
+                  {amount}
+                </span>
+                <span className={`priority priority-${action.priority}`}>
+                  {PRIORITY_LABELS[action.priority]}
                 </span>
               </button>
-              {isExpanded && <span className="when">{action.timeframe}</span>}
+              {isExpanded && (
+                <div className="action-detail">
+                  <p>{action.reason}</p>
+                  <ol>
+                    {action.steps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                  <span className="when">{action.timeframe}</span>
+                </div>
+              )}
             </div>
           );
         })

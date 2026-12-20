@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBps, formatINR, rupeesToPaise } from '../utils/money.js';
+import { formatINR, rupeesToPaise } from '../utils/money.js';
 
 describe('money helpers', () => {
   it('converts rupees to integer paise with Math.round(rupees * 100)', () => {
@@ -16,11 +16,5 @@ describe('money helpers', () => {
     expect(formatINR(99900)).toBe('₹999');
     expect(formatINR(10000000)).toBe('₹1,00,000');
     expect(formatINR(1234567800)).toBe('₹1,23,45,678');
-  });
-
-  it('formats basis points cleanly', () => {
-    expect(formatBps(850)).toBe('8.5%');
-    expect(formatBps(875)).toBe('8.75%');
-    expect(formatBps(900)).toBe('9%');
   });
 });

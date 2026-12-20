@@ -7,7 +7,7 @@ const ALLOWED_EVENTS = new Set([
   'progress_viewed',
 ]);
 
-const ALLOWED_PROP_KEYS = new Set(['actionId', 'expanded', 'hasSavings', 'count']);
+const ALLOWED_PROP_KEYS = new Set(['actionId', 'expanded', 'count']);
 
 function sanitizeProperties(raw) {
   if (!raw || typeof raw !== 'object') {

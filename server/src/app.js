@@ -48,7 +48,7 @@ export function createApp({ db = defaultPool, rateLimits } = {}) {
         }
         return callback(null, false);
       },
-      methods: ['GET', 'POST', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-Device-Id', 'Idempotency-Key'],
     })
   );

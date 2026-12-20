@@ -81,7 +81,7 @@ describe('analytics helper', () => {
 
     const client = createAnalyticsClient({ flushIntervalMs: 5000 });
     client.bindLifecycleListeners();
-    client.track('assessment_completed', { hasSavings: true });
+    client.track('assessment_completed');
 
     window.dispatchEvent(new Event('pagehide'));
 

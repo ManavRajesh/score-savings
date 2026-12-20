@@ -5,18 +5,33 @@ import {
   createAssessmentWithIdempotency,
   getAssessmentById,
   listAssessments,
+  setAssessmentActionStatus,
 } from '../db/assessmentsRepo.js';
 import { assess } from '../engine/assess.js';
-import { INPUT_LIMITS, TENURE_RANGE } from '../engine/config.js';
+import { ACTION_IDS } from '../engine/plan.js';
+import { INPUT_LIMITS } from '../engine/config.js';
 import { deviceAuth } from '../middleware/deviceAuth.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 const idempotencyKeySchema = z.string().min(8).max(100);
 const uuidParamSchema = z.string().uuid();
+const actionIdSchema = z.enum(ACTION_IDS);
+const reportDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value &&
+      value <= new Date().toISOString().slice(0, 10)
+    );
+  }, 'Report date must be a valid date no later than today');
 
 export const assessmentInputSchema = z
   .object({
     score: z.number().int().min(INPUT_LIMITS.score.min).max(INPUT_LIMITS.score.max),
+    reportDate: reportDateSchema,
     lateCount: z
       .number()
       .int()
@@ -42,17 +57,6 @@ export const assessmentInputSchema = z
       .int()
       .min(INPUT_LIMITS.enquiries6m.min)
       .max(INPUT_LIMITS.enquiries6m.max),
-    loanPaise: z
-      .number()
-      .int()
-      .min(INPUT_LIMITS.loanPaise.min)
-      .max(INPUT_LIMITS.loanPaise.max),
-    tenureYears: z
-      .number()
-      .int()
-      .min(TENURE_RANGE.min)
-      .max(TENURE_RANGE.max)
-      .default(TENURE_RANGE.default),
   })
   .strict();
 
@@ -70,13 +74,12 @@ const listQuerySchema = z
 function hashAssessmentInput(input) {
   const canonical = JSON.stringify({
     score: input.score,
+    reportDate: input.reportDate,
     lateCount: input.lateCount,
     limitPaise: input.limitPaise,
     utilisationPct: input.utilisationPct,
     oldestAccountYears: input.oldestAccountYears,
     enquiries6m: input.enquiries6m,
-    loanPaise: input.loanPaise,
-    tenureYears: input.tenureYears,
   });
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
@@ -115,6 +118,33 @@ export function createAssessmentsRouter({ db, getLimiter, postLimiter }) {
         });
 
         return res.status(outcome.status).json(outcome.body);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
+
+  router.patch(
+    '/v1/assessments/:id/actions/:actionId',
+    postLimiter,
+    requireDevice,
+    async (req, res, next) => {
+      try {
+        const id = uuidParamSchema.parse(req.params.id);
+        const actionId = actionIdSchema.parse(req.params.actionId);
+        const body = z.object({ completed: z.boolean() }).strict().parse(req.body);
+        const action = await setAssessmentActionStatus(db, {
+          profileId: req.profileId,
+          assessmentId: id,
+          actionId,
+          completed: body.completed,
+        });
+
+        if (!action) {
+          throw new AppError(404, 'ACTION_NOT_FOUND', 'Action not found');
+        }
+
+        return res.status(200).json(action);
       } catch (err) {
         return next(err);
       }

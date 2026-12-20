@@ -108,6 +108,22 @@ export function saveAssessment(payload, { idempotencyKey, signal } = {}) {
   });
 }
 
+export function updateAssessmentAction(
+  assessmentId,
+  actionId,
+  completed,
+  { signal } = {}
+) {
+  return apiFetch(
+    `/v1/assessments/${assessmentId}/actions/${actionId}`,
+    {
+      method: 'PATCH',
+      body: { completed },
+      signal,
+    }
+  );
+}
+
 export function fetchProgress({ signal } = {}) {
   return apiFetch('/v1/progress', { method: 'GET', signal });
 }

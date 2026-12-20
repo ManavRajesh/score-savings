@@ -112,7 +112,7 @@ export default function ScoreChart({ points }) {
                 fontSize="11"
                 fill="var(--mut)"
               >
-                {formatShortDate(pt.createdAt)}
+                {formatShortDate(pt.reportDate)}
               </text>
             )}
           </g>

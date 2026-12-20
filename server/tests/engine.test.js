@@ -1,192 +1,89 @@
 import { describe, expect, it } from 'vitest';
 import { assess } from '../src/engine/assess.js';
-import { BANDS, rateForScore } from '../src/engine/config.js';
-import { emiPaise, roundPaise } from '../src/engine/emi.js';
+import {
+  INPUT_LIMITS,
+  RECOMMENDED_UTILISATION_PCT,
+} from '../src/engine/config.js';
 import { buildPlan } from '../src/engine/plan.js';
-import { projectSavings } from '../src/engine/savings.js';
 
-describe('config rate bands', () => {
-  it('exposes the 5 illustrative bands in descending score order', () => {
-    expect(BANDS).toHaveLength(5);
-    expect(BANDS.map((b) => b.rateBps)).toEqual([850, 875, 900, 975, 1050]);
-  });
+const BASE_INPUT = {
+  score: 690,
+  reportDate: '2026-12-01',
+  lateCount: 1,
+  limitPaise: 20_000_000,
+  utilisationPct: 65,
+  oldestAccountYears: 2,
+  enquiries6m: 3,
+};
 
-  it('maps band edges accurately', () => {
-    expect(rateForScore(300)).toBe(1050);
-    expect(rateForScore(649)).toBe(1050);
-    expect(rateForScore(650)).toBe(975);
-    expect(rateForScore(699)).toBe(975);
-    expect(rateForScore(700)).toBe(900);
-    expect(rateForScore(749)).toBe(900);
-    expect(rateForScore(750)).toBe(875);
-    expect(rateForScore(799)).toBe(875);
-    expect(rateForScore(800)).toBe(850);
-    expect(rateForScore(900)).toBe(850);
-  });
-});
-
-describe('emiPaise', () => {
-  it('rounds to nearest integer paisa via roundPaise', () => {
-    expect(roundPaise(100.4)).toBe(100);
-    expect(roundPaise(100.5)).toBe(101);
-  });
-
-  it('computes 50 lakh, 9% (900 bps), 20 years within 1 rupee of 44,986', () => {
-    const fiftyLakhPaise = 50_00_000 * 100;
-    const emi = emiPaise(fiftyLakhPaise, 900, 20);
-    expect(Number.isInteger(emi)).toBe(true);
-    expect(Math.abs(emi - 44_986 * 100)).toBeLessThanOrEqual(100);
-  });
-
-  it('computes 50 lakh, 8.5% (850 bps), 20 years within 1 rupee of 43,391', () => {
-    const fiftyLakhPaise = 50_00_000 * 100;
-    const emi = emiPaise(fiftyLakhPaise, 850, 20);
-    expect(Number.isInteger(emi)).toBe(true);
-    expect(Math.abs(emi - 43_391 * 100)).toBeLessThanOrEqual(100);
-  });
-
-  it('handles 0% annual rate safely without division by zero', () => {
-    const emi = emiPaise(12_00_000 * 100, 0, 10);
-    expect(emi).toBe(10_000 * 100);
+describe('credit coaching configuration', () => {
+  it('exposes report input limits and a utilization guidance target', () => {
+    expect(INPUT_LIMITS.score).toEqual({ min: 300, max: 900 });
+    expect(INPUT_LIMITS.utilisationPct).toEqual({ min: 0, max: 100 });
+    expect(RECOMMENDED_UTILISATION_PCT).toBe(30);
   });
 });
 
 describe('buildPlan', () => {
-  it('returns actions sorted by estimatedGain descending', () => {
-    const actions = buildPlan({
-      score: 690,
-      lateCount: 1,
-      limitPaise: 2_00_000 * 100,
-      utilisationPct: 65,
-      oldestAccountYears: 2,
-      enquiries6m: 3,
-    });
+  it('prioritizes report-based actions and explains how to work through them', () => {
+    const actions = buildPlan(BASE_INPUT);
 
-    const gains = actions.map((a) => a.estimatedGain);
-    expect(gains).toEqual([32, 25, 4, 0, 0]);
-    for (let i = 1; i < gains.length; i += 1) {
-      expect(gains[i - 1]).toBeGreaterThanOrEqual(gains[i]);
-    }
+    expect(actions.map((action) => action.id)).toEqual([
+      'protect-payment-history',
+      'lower-utilisation',
+      'review-report',
+      'pause-applications',
+      'keep-oldest-account',
+    ]);
+    expect(actions.map((action) => action.priority)).toEqual([
+      'high',
+      'high',
+      'medium',
+      'medium',
+      'ongoing',
+    ]);
+    expect(actions[0].reason).toContain('1 late payment');
+    expect(actions[0].steps).toHaveLength(3);
+    expect(actions[1].paydownPaise).toBe(7_000_000);
+    expect(actions.every((action) => !('estimatedGain' in action))).toBe(true);
   });
 
-  it('skips the utilisation action when limitPaise is 0', () => {
+  it('does not recommend card paydown when reported utilization is already at target', () => {
     const actions = buildPlan({
-      score: 690,
-      lateCount: 1,
+      ...BASE_INPUT,
+      lateCount: 0,
       limitPaise: 0,
-      utilisationPct: 80,
-      oldestAccountYears: 5,
+      utilisationPct: 30,
       enquiries6m: 0,
+      oldestAccountYears: 5,
     });
 
-    expect(actions.find((a) => a.id === 'lower-utilisation')).toBeUndefined();
-    expect(actions.map((a) => a.id)).toEqual(['clear-overdue', 'dispute-errors']);
+    expect(actions.map((action) => action.id)).toEqual([
+      'review-report',
+      'protect-payment-history',
+    ]);
+    expect(actions.some((action) => action.id === 'lower-utilisation')).toBe(false);
   });
 
-  it('caps lateCount gain at 3 late payments even when lateCount is 5', () => {
-    const atThree = buildPlan({
-      score: 650,
-      lateCount: 3,
-      limitPaise: 0,
-      utilisationPct: 0,
-      oldestAccountYears: 5,
-      enquiries6m: 0,
-    });
-    const atFive = buildPlan({
-      score: 650,
-      lateCount: 5,
-      limitPaise: 0,
-      utilisationPct: 0,
-      oldestAccountYears: 5,
-      enquiries6m: 0,
+  it('rounds a suggested paydown up so it reaches the utilization target', () => {
+    const actions = buildPlan({
+      ...BASE_INPUT,
+      limitPaise: 101,
+      utilisationPct: 31,
     });
 
-    expect(atThree[0].estimatedGain).toBe(45);
-    expect(atFive[0].estimatedGain).toBe(45);
+    expect(
+      actions.find((action) => action.id === 'lower-utilisation').paydownPaise
+    ).toBe(2);
   });
 });
 
-describe('assess & projectSavings', () => {
-  it('matches reference HTML defaults and outputs', () => {
-    const result = assess({
-      score: 690,
-      lateCount: 1,
-      limitPaise: 2_00_000 * 100,
-      utilisationPct: 65,
-      oldestAccountYears: 2,
-      enquiries6m: 3,
-      loanPaise: 50_00_000 * 100,
-      tenureYears: 20,
-    });
+describe('assess', () => {
+  it('returns an actionable plan without predicting score gains or loan savings', () => {
+    const result = assess(BASE_INPUT);
 
-    expect(result.plan.map((a) => a.estimatedGain)).toEqual([32, 25, 4, 0, 0]);
-    expect(result.totalGain).toBe(61);
-    expect(result.projectedScore).toBe(751);
-    expect(result.cappedAt900).toBe(false);
-    expect(result.alreadyInTopBand).toBe(false);
-
-    const utilAction = result.plan.find((a) => a.id === 'lower-utilisation');
-    expect(utilAction?.paydownPaise).toBe(70_000 * 100);
-
-    expect(result.savings.currentRateBps).toBe(975);
-    expect(result.savings.projectedRateBps).toBe(875);
-
-    // Reference HTML computes 47425.84 - 44185.54 = 3240.31/mo;
-    // engine rounds each EMI once to integer paise (4742584 - 4418554 = 324030 paise/mo).
-    expect(result.savings.savingMonthlyPaise).toBe(324_030);
-    expect(result.savings.savingTotalPaise).toBe(324_030 * 240);
-    expect(Math.round(result.savings.savingMonthlyPaise / 100)).toBe(3240);
-  });
-
-  it('caps projectedScore at 900 and sets cappedAt900 when raw gain exceeds 900', () => {
-    const result = assess({
-      score: 880,
-      lateCount: 1,
-      limitPaise: 1_00_000 * 100,
-      utilisationPct: 50,
-      oldestAccountYears: 5,
-      enquiries6m: 0,
-      loanPaise: 50_00_000 * 100,
-      tenureYears: 20,
-    });
-
-    // +25 (late payment) + +18 (utilisation 50% -> 30%) = 43 (> 20)
-    expect(result.totalGain).toBe(43);
-    expect(result.totalGain).toBeGreaterThan(20);
-    expect(result.projectedScore).toBe(900);
-    expect(result.cappedAt900).toBe(true);
-  });
-
-  it('flags alreadyInTopBand and returns 0 savings for score >= 800', () => {
-    const result = assess({
-      score: 800,
-      lateCount: 1,
-      limitPaise: 2_00_000 * 100,
-      utilisationPct: 60,
-      oldestAccountYears: 1,
-      enquiries6m: 4,
-      loanPaise: 50_00_000 * 100,
-      tenureYears: 20,
-    });
-
-    expect(result.alreadyInTopBand).toBe(true);
-    expect(result.savings.currentRateBps).toBe(850);
-    expect(result.savings.projectedRateBps).toBe(850);
-    expect(result.savings.savingMonthlyPaise).toBe(0);
-    expect(result.savings.savingTotalPaise).toBe(0);
-  });
-
-  it('always sets savingTotalPaise equal to savingMonthlyPaise * months', () => {
-    for (const tenureYears of [5, 12, 20, 30]) {
-      const savings = projectSavings({
-        score: 650,
-        projectedScore: 760,
-        loanPaise: 75_00_000 * 100,
-        tenureYears,
-      });
-      expect(savings.savingTotalPaise).toBe(
-        savings.savingMonthlyPaise * tenureYears * 12
-      );
-    }
+    expect(result.plan[0].id).toBe('protect-payment-history');
+    expect(result.projectedScore).toBeUndefined();
+    expect(result.savings).toBeUndefined();
   });
 });

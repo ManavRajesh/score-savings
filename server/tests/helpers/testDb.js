@@ -5,10 +5,7 @@ import '../../src/config/env.js';
 import { createPool } from '../../src/db/pool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const migrationPath = path.resolve(
-  __dirname,
-  '../../src/db/migrations/001_init.sql'
-);
+const migrationsDir = path.resolve(__dirname, '../../src/db/migrations');
 
 function getTestDbUrl() {
   if (process.env.TEST_DATABASE_URL) {
@@ -47,12 +44,49 @@ export async function setupTestDb() {
   }
 
   const testPool = createPool(testDbUrl);
+  await testPool.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version    TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  const files = (await fs.readdir(migrationsDir))
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
   const hasTables = await testPool.query(
     "SELECT to_regclass('public.assessments') AS tbl"
   );
-  if (!hasTables.rows[0].tbl) {
-    const sql = await fs.readFile(migrationPath, 'utf8');
-    await testPool.query(sql);
+  for (const file of files) {
+    const alreadyApplied = await testPool.query(
+      'SELECT 1 FROM schema_migrations WHERE version = $1',
+      [file]
+    );
+    if (alreadyApplied.rowCount > 0) {
+      continue;
+    }
+
+    // Older test databases were initialized directly from 001 without tracking it.
+    if (file === '001_init.sql' && hasTables.rows[0].tbl) {
+      await testPool.query(
+        'INSERT INTO schema_migrations (version) VALUES ($1)',
+        [file]
+      );
+      continue;
+    }
+
+    const sql = await fs.readFile(path.join(migrationsDir, file), 'utf8');
+    await testPool.query('BEGIN');
+    try {
+      await testPool.query(sql);
+      await testPool.query(
+        'INSERT INTO schema_migrations (version) VALUES ($1)',
+        [file]
+      );
+      await testPool.query('COMMIT');
+    } catch (err) {
+      await testPool.query('ROLLBACK');
+      throw err;
+    }
   }
 
   return testPool;
@@ -60,6 +94,6 @@ export async function setupTestDb() {
 
 export async function truncateTestTables(testPool) {
   await testPool.query(
-    'TRUNCATE TABLE idempotency_keys, events, assessments, profiles CASCADE'
+    'TRUNCATE TABLE idempotency_keys, events, assessment_actions, assessments, profiles CASCADE'
   );
 }

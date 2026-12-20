@@ -3,9 +3,6 @@ import { fetchConfig, saveAssessment } from './api/client.js';
 import ActionList from './components/ActionList.jsx';
 import InputForm from './components/InputForm.jsx';
 import ProgressView from './components/ProgressView.jsx';
-import RateBands from './components/RateBands.jsx';
-import SavingsCard from './components/SavingsCard.jsx';
-import ScoreGauge from './components/ScoreGauge.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import { usePreview } from './hooks/usePreview.js';
 import { track } from './utils/analytics.js';
@@ -15,23 +12,34 @@ function readRoute() {
   return window.location.pathname === '/progress' ? 'progress' : 'coach';
 }
 
-function buildInitialValues(config) {
-  const { inputLimits, tenureRange } = config;
-  const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+function todayAsInputDate() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
 
+function isValidReportDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value &&
+    value <= todayAsInputDate()
+  );
+}
+
+function buildInitialValues() {
   return {
-    score: clamp(690, inputLimits.score.min, inputLimits.score.max),
-    lateCount: clamp(1, inputLimits.lateCount.min, inputLimits.lateCount.max),
-    limitRupees: String(
-      clamp(200000, Math.ceil(inputLimits.limitPaise.min / 100), Math.floor(inputLimits.limitPaise.max / 100))
-    ),
-    utilisationPct: clamp(65, inputLimits.utilisationPct.min, inputLimits.utilisationPct.max),
-    oldestAccountYears: clamp(2, inputLimits.oldestAccountYears.min, inputLimits.oldestAccountYears.max),
-    enquiries6m: clamp(3, inputLimits.enquiries6m.min, inputLimits.enquiries6m.max),
-    loanRupees: String(
-      clamp(5000000, Math.ceil(inputLimits.loanPaise.min / 100), Math.floor(inputLimits.loanPaise.max / 100))
-    ),
-    tenureYears: tenureRange.default,
+    score: '',
+    reportDate: '',
+    lateCount: '',
+    limitRupees: '',
+    utilisationPct: '',
+    oldestAccountYears: '',
+    enquiries6m: '',
   };
 }
 
@@ -57,7 +65,7 @@ export default function App() {
         return;
       }
       setConfig(loaded);
-      setValues((prev) => prev ?? buildInitialValues(loaded));
+      setValues((prev) => prev ?? buildInitialValues());
       setConfigLoading(false);
     } catch (err) {
       if (err?.name === 'AbortError' || signal?.aborted) {
@@ -65,7 +73,7 @@ export default function App() {
       }
       setConfigError(
         err?.message ||
-          'Could not load calculator configuration. Start the server and retry.'
+          'Could not load assessment limits. Start the server and retry.'
       );
       setConfigLoading(false);
     }
@@ -98,9 +106,32 @@ export default function App() {
 
     const errors = {};
     const { inputLimits } = config;
-
     const rawLimit = values.limitRupees === '' ? NaN : Number(values.limitRupees);
     const limitPaise = rupeesToPaise(rawLimit);
+
+    const numericFields = [
+      ['score', 'score'],
+      ['lateCount', 'lateCount'],
+      ['utilisationPct', 'utilisationPct'],
+      ['oldestAccountYears', 'oldestAccountYears'],
+      ['enquiries6m', 'enquiries6m'],
+    ];
+    for (const [field, limitKey] of numericFields) {
+      const value = values[field] === '' ? NaN : Number(values[field]);
+      const limits = inputLimits[limitKey];
+      if (
+        !Number.isInteger(value) ||
+        value < limits.min ||
+        value > limits.max
+      ) {
+        errors[field] = `Enter a whole number between ${limits.min} and ${limits.max}.`;
+      }
+    }
+
+    if (!isValidReportDate(values.reportDate)) {
+      errors.reportDate = 'Enter a valid report date that is not in the future.';
+    }
+
     if (
       values.limitRupees === '' ||
       !Number.isFinite(rawLimit) ||
@@ -110,17 +141,6 @@ export default function App() {
       errors.limitRupees = `Enter a credit limit between ${formatINR(inputLimits.limitPaise.min)} and ${formatINR(inputLimits.limitPaise.max)}.`;
     }
 
-    const rawLoan = values.loanRupees === '' ? NaN : Number(values.loanRupees);
-    const loanPaise = rupeesToPaise(rawLoan);
-    if (
-      values.loanRupees === '' ||
-      !Number.isFinite(rawLoan) ||
-      loanPaise < inputLimits.loanPaise.min ||
-      loanPaise > inputLimits.loanPaise.max
-    ) {
-      errors.loanRupees = `Enter a loan amount between ${formatINR(inputLimits.loanPaise.min)} and ${formatINR(inputLimits.loanPaise.max)}.`;
-    }
-
     if (Object.keys(errors).length > 0) {
       return { fieldErrors: errors, payload: null };
     }
@@ -128,23 +148,28 @@ export default function App() {
     return {
       fieldErrors: {},
       payload: {
-        score: values.score,
-        lateCount: values.lateCount,
+        score: Number(values.score),
+        reportDate: values.reportDate,
+        lateCount: Number(values.lateCount),
         limitPaise,
-        utilisationPct: values.utilisationPct,
-        oldestAccountYears: values.oldestAccountYears,
-        enquiries6m: values.enquiries6m,
-        loanPaise,
-        tenureYears: values.tenureYears,
+        utilisationPct: Number(values.utilisationPct),
+        oldestAccountYears: Number(values.oldestAccountYears),
+        enquiries6m: Number(values.enquiries6m),
       },
     };
   }, [config, values]);
 
   const {
-    data: previewData,
+    data: latestPreviewData,
     loading: previewLoading,
     error: previewError,
   } = usePreview(payload, Boolean(config && payload));
+  const previewData =
+    latestPreviewData &&
+    payload &&
+    JSON.stringify(latestPreviewData.input) === JSON.stringify(payload)
+      ? latestPreviewData
+      : null;
 
   function handleFieldChange(name, nextValue) {
     if (!startedTrackedRef.current) {
@@ -162,7 +187,6 @@ export default function App() {
     }
 
     const payloadKey = JSON.stringify(payload);
-    // Reuse the same Idempotency-Key if retrying after a failed save for identical inputs.
     if (pendingSaveRef.current?.payloadKey !== payloadKey) {
       pendingSaveRef.current = {
         payloadKey,
@@ -180,13 +204,11 @@ export default function App() {
       });
       pendingSaveRef.current = null;
       setSaveResult(saved);
-      track('assessment_completed', {
-        hasSavings: saved.savings.savingTotalPaise > 0,
-      });
+      track('assessment_completed');
     } catch (err) {
       setSaveError(
         err?.message ||
-          'Save failed. Check your connection and click "Save to my progress" to retry.'
+          'Save failed. Check your connection and click "Save this plan" to retry.'
       );
     } finally {
       setSaving(false);
@@ -197,10 +219,10 @@ export default function App() {
     <main>
       <header className="topbar">
         <div>
-          <h1>Better score, cheaper home loan</h1>
+          <h1>Your Credit Score Coach</h1>
           <p className="sub">
-            Enter what is on your credit report. You get the fastest ways to raise
-            your score, and what that is worth in rupees on a home loan.
+            Get practical next steps from your credit report, track what you do,
+            and compare scores from reports you add over time.
           </p>
         </div>
         <div className="topbar-controls">
@@ -230,7 +252,7 @@ export default function App() {
         <>
           {configLoading && (
             <section className="card" aria-busy="true">
-              <p className="mut">Loading rate bands and input limits...</p>
+              <p className="mut">Loading assessment limits...</p>
             </section>
           )}
 
@@ -265,35 +287,32 @@ export default function App() {
                   </div>
                 )}
 
-                {!previewData && previewLoading && (
-                  <p className="mut">Calculating your score projection...</p>
-                )}
-
-                {!previewData && !previewLoading && !previewError && (
+                {payload && !previewData && !previewError && (
                   <p className="mut">
-                    Enter valid credit limit and loan values to preview your score
-                    plan and loan savings.
+                    {previewLoading
+                      ? 'Updating your action plan...'
+                      : 'Preparing your action plan...'}
                   </p>
                 )}
 
-                {previewData && (
+                {!payload && (
+                  <p className="mut">
+                    Enter valid report details to see your recommended actions.
+                  </p>
+                )}
+
+                {previewData && payload && (
                   <div
                     className={
                       previewLoading ? 'results-panel dimmed' : 'results-panel'
                     }
                   >
-                    <div className="hero">
-                      <ScoreGauge
-                        currentScore={previewData.input.score}
-                        projectedScore={previewData.projectedScore}
-                        cappedAt900={previewData.cappedAt900}
-                        minScore={config.inputLimits.score.min}
-                        maxScore={config.inputLimits.score.max}
-                      />
-                      <SavingsCard
-                        savings={previewData.savings}
-                        alreadyInTopBand={previewData.alreadyInTopBand}
-                      />
+                    <div className="score-summary">
+                      <span className="mut">Score entered from your report</span>
+                      <strong>{previewData.input.score}</strong>
+                      <span className="mut">
+                        Report dated {previewData.input.reportDate}
+                      </span>
                     </div>
 
                     <ActionList
@@ -303,12 +322,6 @@ export default function App() {
                       }
                     />
 
-                    <RateBands
-                      bands={config.bands}
-                      currentRateBps={previewData.savings.currentRateBps}
-                      projectedRateBps={previewData.savings.projectedRateBps}
-                    />
-
                     <div className="save-bar">
                       <button
                         type="button"
@@ -316,20 +329,21 @@ export default function App() {
                         disabled={saving || !payload}
                         onClick={handleSave}
                       >
-                        {saving ? 'Saving...' : 'Save to my progress'}
+                        {saving ? 'Saving...' : 'Save this plan'}
                       </button>
 
                       {saveResult && (
                         <div className="banner success" role="status">
-                          Saved to your progress. Projected score{' '}
-                          {saveResult.projectedScore} recorded.{' '}
+                          Plan saved. Your entered score and report date are
+                          recorded. Track actions in{' '}
                           <button
                             type="button"
                             className="inline-link"
                             onClick={() => navigate('progress')}
                           >
-                            View progress
+                            Progress
                           </button>
+                          .
                         </div>
                       )}
 
@@ -341,10 +355,9 @@ export default function App() {
                     </div>
 
                     <p className="note">
-                      Estimates only. Score gains are rule-of-thumb figures and rate
-                      bands are illustrative, not lender quotes. Real scores depend on
-                      each bureau’s model. You can get a free full report from each
-                      bureau once a year.
+                      Recommendations use details you enter and are educational,
+                      not a promise of a score change. Scores are manually
+                      entered and are not verified with a credit bureau.
                     </p>
                   </div>
                 )}
