@@ -46,6 +46,7 @@ const PROGRESS = {
 describe('ProgressView', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
+    window.localStorage.removeItem('score_savings_score_goal_v1');
   });
 
   afterEach(() => {
@@ -78,6 +79,9 @@ describe('ProgressView', () => {
 
     expect(await screen.findByText('690 → 712')).toBeInTheDocument();
     expect(screen.getByText('Not independently verified')).toBeInTheDocument();
+    expect(screen.getByText('Monthly progress report')).toBeInTheDocument();
+    expect(screen.getByText('+22 points')).toBeInTheDocument();
+    expect(screen.getByText('Reduce credit-card balances')).toBeInTheDocument();
     expect(
       screen.getByRole('img', {
         name: 'Credit score line chart across 2 saved assessments',
@@ -98,5 +102,23 @@ describe('ProgressView', () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
       completed: true,
     });
+  });
+
+  it('saves and tracks a score goal in this browser', async () => {
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => PROGRESS,
+    });
+
+    render(<ProgressView onNavigateCoach={vi.fn()} />);
+
+    const goalInput = await screen.findByLabelText('Target score');
+    fireEvent.change(goalInput, { target: { value: '750' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save goal' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '38 points from your 750-point goal'
+    );
+    expect(window.localStorage.getItem('score_savings_score_goal_v1')).toBe('750');
   });
 });

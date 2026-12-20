@@ -4,6 +4,7 @@ import {
   INPUT_LIMITS,
   RECOMMENDED_UTILISATION_PCT,
 } from '../src/engine/config.js';
+import { buildScoreFactors } from '../src/engine/factors.js';
 import { buildPlan } from '../src/engine/plan.js';
 
 const BASE_INPUT = {
@@ -91,6 +92,27 @@ describe('buildPlan', () => {
   });
 });
 
+describe('buildScoreFactors', () => {
+  it('explains report-based factors and labels loan presence as informational', () => {
+    const factors = buildScoreFactors({
+      ...BASE_INPUT,
+      hasLoans: true,
+      loanTypes: ['home'],
+    });
+
+    expect(factors.find((factor) => factor.id === 'payment-history').status).toBe(
+      'attention'
+    );
+    expect(factors.find((factor) => factor.id === 'card-utilisation').detail).toContain(
+      '65%'
+    );
+    expect(factors.find((factor) => factor.id === 'loans').detail).toContain(
+      'does not determine your score'
+    );
+    expect(factors.find((factor) => factor.id === 'recent-enquiries')).toBeDefined();
+  });
+});
+
 describe('assess', () => {
   it('returns an actionable plan without predicting score gains or loan savings', () => {
     const result = assess(BASE_INPUT);
@@ -98,5 +120,6 @@ describe('assess', () => {
     expect(result.plan[0].id).toBe('protect-payment-history');
     expect(result.projectedScore).toBeUndefined();
     expect(result.savings).toBeUndefined();
+    expect(result.factors.length).toBeGreaterThan(0);
   });
 });

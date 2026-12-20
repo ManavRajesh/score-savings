@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchConfig, saveAssessment } from './api/client.js';
 import ActionList from './components/ActionList.jsx';
+import DebtPlanner from './components/DebtPlanner.jsx';
+import EducationCenter from './components/EducationCenter.jsx';
 import InputForm from './components/InputForm.jsx';
 import ProgressView from './components/ProgressView.jsx';
+import ScoreFactors from './components/ScoreFactors.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import { usePreview } from './hooks/usePreview.js';
 import { track } from './utils/analytics.js';
@@ -357,10 +360,20 @@ export default function App() {
                       </span>
                     </div>
 
+                    <ScoreFactors factors={previewData.factors ?? []} />
+
                     <ActionList
                       plan={previewData.plan}
                       onActionExpand={(actionId) =>
                         track('action_expanded', { actionId, expanded: true })
+                      }
+                    />
+
+                    <DebtPlanner
+                      paydownPaise={
+                        previewData.plan.find(
+                          (action) => action.id === 'lower-utilisation'
+                        )?.paydownPaise ?? 0
                       }
                     />
 
@@ -406,6 +419,7 @@ export default function App() {
               </section>
             </div>
           )}
+          {!configLoading && !configError && config && <EducationCenter />}
         </>
       )}
     </main>

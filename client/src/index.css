@@ -289,6 +289,116 @@ select {
   line-height: 1.1;
 }
 
+.score-factors {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.score-factors h2,
+.education-center h2,
+.debt-planner h2 {
+  margin-top: 0;
+}
+
+.factor-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.factor {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.factor .mut {
+  margin: 4px 0 0;
+}
+
+.factor-status {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  color: var(--mut);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.factor-attention {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.factor-positive {
+  color: var(--acc);
+  border-color: var(--acc);
+}
+
+.debt-planner {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.debt-planner > p:first-of-type {
+  margin-top: 0;
+}
+
+.paydown-estimate,
+.goal-status,
+.report-change {
+  font-weight: 700;
+}
+
+.goal-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  max-width: 420px;
+}
+
+.goal-form label {
+  grid-column: 1 / -1;
+}
+
+.goal-form .save-btn {
+  align-self: stretch;
+}
+
+.goal-status,
+.report-change {
+  margin-bottom: 0;
+}
+
+.remaining-actions {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+
+.education-center {
+  margin-top: 16px;
+}
+
+.education-center details {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.education-center summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.education-center details p {
+  margin-bottom: 0;
+}
+
 .big {
   font-size: clamp(28px, 5.5vw, 42px);
   font-weight: 800;

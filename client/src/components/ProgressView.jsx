@@ -12,6 +12,16 @@ const PRIORITY_LABELS = {
   medium: 'Review',
   ongoing: 'Keep up',
 };
+const SCORE_GOAL_STORAGE_KEY = 'score_savings_score_goal_v1';
+const SCORE_LIMITS = { min: 300, max: 900 };
+
+function isValidScoreGoal(value) {
+  return (
+    Number.isInteger(value) &&
+    value >= SCORE_LIMITS.min &&
+    value <= SCORE_LIMITS.max
+  );
+}
 
 export default function ProgressView({ onNavigateCoach }) {
   const [data, setData] = useState(null);
@@ -19,6 +29,28 @@ export default function ProgressView({ onNavigateCoach }) {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [updatingActions, setUpdatingActions] = useState({});
+  const [goalScore, setGoalScore] = useState(null);
+  const [goalDraft, setGoalDraft] = useState('');
+  const [goalError, setGoalError] = useState(null);
+
+  useEffect(() => {
+    try {
+      const savedGoal = window.localStorage.getItem(SCORE_GOAL_STORAGE_KEY);
+      if (savedGoal === null) {
+        return;
+      }
+
+      const parsedGoal = Number(savedGoal);
+      if (!isValidScoreGoal(parsedGoal)) {
+        setGoalError('Your saved score goal is invalid. Enter a new goal.');
+        return;
+      }
+      setGoalScore(parsedGoal);
+      setGoalDraft(savedGoal);
+    } catch {
+      setGoalError('Could not read your saved goal from this browser.');
+    }
+  }, []);
 
   const loadProgress = useCallback(async (signal) => {
     setLoading(true);
@@ -77,6 +109,23 @@ export default function ProgressView({ onNavigateCoach }) {
       );
     } finally {
       setUpdatingActions((current) => ({ ...current, [action.id]: false }));
+    }
+  }
+
+  function handleGoalSave(event) {
+    event.preventDefault();
+    const parsedGoal = Number(goalDraft);
+    if (!isValidScoreGoal(parsedGoal)) {
+      setGoalError(`Enter a whole score between ${SCORE_LIMITS.min} and ${SCORE_LIMITS.max}.`);
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(SCORE_GOAL_STORAGE_KEY, String(parsedGoal));
+      setGoalScore(parsedGoal);
+      setGoalError(null);
+    } catch {
+      setGoalError('Could not save your goal in this browser.');
     }
   }
 
@@ -143,6 +192,11 @@ export default function ProgressView({ onNavigateCoach }) {
         : 'No difference from your first saved report';
 
   const completedCount = latestPlan.filter((action) => action.completed).length;
+  const previousPoint = points.length > 1 ? points[points.length - 2] : null;
+  const recentScoreChange = previousPoint
+    ? latestScore - previousPoint.score
+    : null;
+  const remainingActions = latestPlan.filter((action) => !action.completed);
 
   return (
     <div className="progress-stack">
@@ -168,6 +222,77 @@ export default function ProgressView({ onNavigateCoach }) {
           This timeline reflects scores and report dates entered by you. It does
           not estimate future scores or confirm bureau records.
         </p>
+      </section>
+
+      <section className="card" aria-label="Monthly progress report">
+        <h2>Monthly progress report</h2>
+        <p className="mut">
+          This summary compares your two most recent saved reports; the time
+          between reports may vary.
+        </p>
+        {previousPoint ? (
+          <p className="report-change">
+            Score change since {previousPoint.reportDate}:{' '}
+            <strong>
+              {recentScoreChange > 0 ? '+' : ''}
+              {recentScoreChange} points
+            </strong>
+          </p>
+        ) : (
+          <p className="report-change">
+            Save another report to see a report-to-report score change.
+          </p>
+        )}
+        <p className="mut">
+          Latest plan actions completed: {completedCount} of {latestPlan.length}.
+        </p>
+        {remainingActions.length > 0 ? (
+          <ul className="remaining-actions">
+            {remainingActions.map((action) => (
+              <li key={action.id}>{action.title}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mut">You have completed every action in the latest plan.</p>
+        )}
+      </section>
+
+      <section className="card" aria-label="Score goal">
+        <h2>Credit improvement goal</h2>
+        <p className="mut">
+          Set a target score from a future report. Your goal is saved in this
+          browser and does not predict score changes.
+        </p>
+        <form className="goal-form" onSubmit={handleGoalSave}>
+          <label htmlFor="goalScore">Target score</label>
+          <input
+            id="goalScore"
+            type="number"
+            min={SCORE_LIMITS.min}
+            max={SCORE_LIMITS.max}
+            step={1}
+            value={goalDraft}
+            onChange={(event) => {
+              setGoalDraft(event.target.value);
+              setGoalError(null);
+            }}
+          />
+          <button type="submit" className="save-btn">
+            Save goal
+          </button>
+        </form>
+        {goalError && (
+          <p className="field-error" role="alert">
+            {goalError}
+          </p>
+        )}
+        {goalScore !== null && (
+          <p className="goal-status" role="status">
+            {latestScore >= goalScore
+              ? `Your latest entered score of ${latestScore} has reached your ${goalScore}-point goal.`
+              : `${goalScore - latestScore} points from your ${goalScore}-point goal, based on your latest entered score.`}
+          </p>
+        )}
       </section>
 
       <section className="card" aria-label="Latest saved action plan">

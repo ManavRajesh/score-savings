@@ -42,13 +42,15 @@ function mapAssessmentRow(row) {
     hasLoans: row.has_loans ?? false,
     loanTypes: row.loan_types ?? [],
   };
+  const result = assess(input);
 
   return {
     id: row.id,
     createdAt: row.created_at_iso,
     reportDate: input.reportDate,
     input,
-    plan: assess(input).plan,
+    factors: result.factors,
+    plan: result.plan,
   };
 }
 
