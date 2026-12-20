@@ -39,6 +39,8 @@ function mapAssessmentRow(row) {
     utilisationPct: row.utilisation_pct,
     oldestAccountYears: row.oldest_account_years,
     enquiries6m: row.enquiries_6m,
+    hasLoans: row.has_loans ?? false,
+    loanTypes: row.loan_types ?? [],
   };
 
   return {
@@ -52,7 +54,7 @@ function mapAssessmentRow(row) {
 
 const ASSESSMENT_COLUMNS = `
   id, score, report_date, late_count, limit_paise, utilisation_pct,
-  oldest_account_years, enquiries_6m,
+  oldest_account_years, enquiries_6m, has_loans, loan_types,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_iso
 `;
 
@@ -135,9 +137,10 @@ export async function createAssessmentWithIdempotency(
     const inserted = await client.query(
       `INSERT INTO assessments (
          profile_id, score, report_date, late_count, limit_paise,
-         utilisation_pct, oldest_account_years, enquiries_6m
+         utilisation_pct, oldest_account_years, enquiries_6m,
+         has_loans, loan_types
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING ${ASSESSMENT_COLUMNS}`,
       [
         profileId,
@@ -148,6 +151,8 @@ export async function createAssessmentWithIdempotency(
         input.utilisationPct,
         input.oldestAccountYears,
         input.enquiries6m,
+        input.hasLoans,
+        input.loanTypes,
       ]
     );
 

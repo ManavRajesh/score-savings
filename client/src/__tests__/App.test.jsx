@@ -11,6 +11,20 @@ const CONFIG = {
     oldestAccountYears: { min: 0, max: 60 },
     enquiries6m: { min: 0, max: 100 },
   },
+  loanTypes: [
+    { value: 'home', label: 'Home loan' },
+    { value: 'auto_two_wheeler', label: 'Auto and two-wheeler loan' },
+    { value: 'personal', label: 'Personal loan' },
+    {
+      value: 'consumer_durable',
+      label: 'Consumer durable loan (phone or appliance EMI)',
+    },
+    { value: 'education', label: 'Education loan' },
+    { value: 'gold', label: 'Gold loan' },
+    { value: 'loan_against_property', label: 'Loan against property' },
+    { value: 'overdraft', label: 'Overdraft' },
+    { value: 'business', label: 'Business loan' },
+  ],
 };
 
 describe('App', () => {
@@ -55,5 +69,29 @@ describe('App', () => {
     expect(
       screen.getByText('Amount used cannot exceed the total credit-card limit.')
     ).toBeInTheDocument();
+  });
+
+  it('shows a multi-select loan list only when the user has loans', async () => {
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText('Do you currently have any loans?'), {
+      target: { value: 'yes' },
+    });
+
+    const homeLoan = screen.getByRole('checkbox', { name: 'Home loan' });
+    const personalLoan = screen.getByRole('checkbox', {
+      name: 'Personal loan',
+    });
+    fireEvent.click(homeLoan);
+    fireEvent.click(personalLoan);
+
+    expect(homeLoan).toBeChecked();
+    expect(personalLoan).toBeChecked();
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Do you currently have any loans?'), {
+      target: { value: 'no' },
+    });
+    expect(screen.queryByRole('checkbox', { name: 'Home loan' })).toBeNull();
   });
 });

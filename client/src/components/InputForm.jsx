@@ -12,6 +12,7 @@ export default function InputForm({
   config,
   fieldErrors,
   utilisationPct,
+  loanTypes,
   onChange,
 }) {
   const { inputLimits } = config;
@@ -20,6 +21,19 @@ export default function InputForm({
     values.limitRupees === ''
       ? maxLimitRupees
       : Math.min(maxLimitRupees, Math.max(0, Number(values.limitRupees) || 0));
+
+  function toggleLoanType(type, checked) {
+    const selected = new Set(values.loanTypes);
+    if (checked) {
+      selected.add(type);
+    } else {
+      selected.delete(type);
+    }
+    onChange(
+      'loanTypes',
+      loanTypes.filter(({ value }) => selected.has(value)).map(({ value }) => value)
+    );
+  }
 
   return (
     <section className="card" aria-label="Your credit report details">
@@ -79,6 +93,61 @@ export default function InputForm({
           </p>
         )}
       </div>
+
+      <div className="field">
+        <label htmlFor="hasLoans">Do you currently have any loans?</label>
+        <select
+          id="hasLoans"
+          value={values.hasLoans === null ? '' : values.hasLoans ? 'yes' : 'no'}
+          onChange={(e) =>
+            onChange(
+              'hasLoans',
+              e.target.value === '' ? null : e.target.value === 'yes'
+            )
+          }
+        >
+          <option value="">Select an option</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+        {fieldErrors.hasLoans && (
+          <p className="field-error" role="alert">
+            {fieldErrors.hasLoans}
+          </p>
+        )}
+      </div>
+
+      {values.hasLoans && (
+        <div className="field">
+          <fieldset className="loan-types-fieldset">
+            <legend>Which loan types do you currently have?</legend>
+            <details className="loan-type-picker">
+              <summary>
+                {values.loanTypes.length > 0
+                  ? `${values.loanTypes.length} selected`
+                  : 'Choose all that apply'}
+              </summary>
+              <div className="loan-type-options">
+                {loanTypes.map(({ value, label: loanLabel }) => (
+                  <label key={value}>
+                    <input
+                      type="checkbox"
+                      checked={values.loanTypes.includes(value)}
+                      onChange={(e) => toggleLoanType(value, e.target.checked)}
+                    />
+                    <span>{loanLabel}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          </fieldset>
+          {fieldErrors.loanTypes && (
+            <p className="field-error" role="alert">
+              {fieldErrors.loanTypes}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="field">
         <label htmlFor="limitRupees">

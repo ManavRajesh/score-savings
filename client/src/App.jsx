@@ -38,6 +38,8 @@ function buildInitialValues() {
     lateCount: '',
     limitRupees: '',
     usedRupees: '',
+    hasLoans: null,
+    loanTypes: [],
     oldestAccountYears: '',
     enquiries6m: '',
   };
@@ -133,6 +135,12 @@ export default function App() {
       errors.reportDate = 'Enter a valid report date that is not in the future.';
     }
 
+    if (typeof values.hasLoans !== 'boolean') {
+      errors.hasLoans = 'Select whether you currently have any loans.';
+    } else if (values.hasLoans && values.loanTypes.length === 0) {
+      errors.loanTypes = 'Select at least one loan type.';
+    }
+
     if (
       values.limitRupees === '' ||
       !Number.isFinite(rawLimit) ||
@@ -181,6 +189,8 @@ export default function App() {
         utilisationPct,
         oldestAccountYears: Number(values.oldestAccountYears),
         enquiries6m: Number(values.enquiries6m),
+        hasLoans: values.hasLoans,
+        loanTypes: [...values.loanTypes].sort(),
       },
     };
   }, [config, values]);
@@ -202,7 +212,11 @@ export default function App() {
       startedTrackedRef.current = true;
       track('assessment_started');
     }
-    setValues((prev) => ({ ...prev, [name]: nextValue }));
+    setValues((prev) => ({
+      ...prev,
+      [name]: nextValue,
+      ...(name === 'hasLoans' && nextValue !== true ? { loanTypes: [] } : {}),
+    }));
     setSaveResult(null);
     setSaveError(null);
   }
@@ -304,6 +318,7 @@ export default function App() {
                 config={config}
                 fieldErrors={fieldErrors}
                 utilisationPct={utilisationPct}
+                loanTypes={config.loanTypes}
                 onChange={handleFieldChange}
               />
 

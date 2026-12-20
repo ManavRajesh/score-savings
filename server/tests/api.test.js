@@ -16,6 +16,8 @@ const VALID_BODY = {
   utilisationPct: 65,
   oldestAccountYears: 2,
   enquiries6m: 3,
+  hasLoans: false,
+  loanTypes: [],
 };
 
 let testPool;
@@ -44,6 +46,9 @@ describe('GET /v1/config', () => {
     expect(res.body.inputLimits.score).toEqual({ min: 300, max: 900 });
     expect(res.body.inputLimits.loanPaise).toBeUndefined();
     expect(res.body.recommendedUtilisationPct).toBe(30);
+    expect(res.body.loanTypes.map((type) => type.label)).toContain(
+      'Loan against property'
+    );
   });
 });
 
@@ -105,6 +110,8 @@ describe('POST /v1/assessments', () => {
     expect(res.body.id).toBeTypeOf('string');
     expect(res.body.input.score).toBe(690);
     expect(res.body.input.reportDate).toBe(REPORT_DATE);
+    expect(res.body.input.hasLoans).toBe(false);
+    expect(res.body.input.loanTypes).toEqual([]);
     expect(res.body.plan.map((action) => action.completed)).toEqual([
       false,
       false,
@@ -121,6 +128,23 @@ describe('POST /v1/assessments', () => {
     // Never leak device_id or profile_id
     expect(JSON.stringify(res.body)).not.toContain(DEVICE_A);
     expect(res.body.profileId).toBeUndefined();
+  });
+
+  it('saves reported loan types and uses them to tailor payment guidance', async () => {
+    const res = await request(app)
+      .post('/v1/assessments')
+      .set('X-Device-Id', DEVICE_A)
+      .set('Idempotency-Key', 'idem-loans-0001')
+      .send({
+        ...VALID_BODY,
+        hasLoans: true,
+        loanTypes: ['home', 'personal'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.input.hasLoans).toBe(true);
+    expect(res.body.input.loanTypes).toEqual(['home', 'personal']);
+    expect(res.body.plan[0].reason).toContain('Home loan, Personal loan');
   });
 
   it('returns 400 with field errors for invalid body', async () => {

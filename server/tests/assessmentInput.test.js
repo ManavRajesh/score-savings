@@ -9,6 +9,8 @@ const VALID_INPUT = {
   utilisationPct: 0,
   oldestAccountYears: 0,
   enquiries6m: 0,
+  hasLoans: false,
+  loanTypes: [],
 };
 
 describe('assessmentInputSchema', () => {
@@ -35,6 +37,39 @@ describe('assessmentInputSchema', () => {
     ).toThrow();
     expect(() =>
       assessmentInputSchema.parse({ ...VALID_INPUT, loanPaise: 500_000_000 })
+    ).toThrow();
+  });
+
+  it('requires at least one selected loan type when hasLoans is true', () => {
+    expect(() =>
+      assessmentInputSchema.parse({
+        ...VALID_INPUT,
+        hasLoans: true,
+        loanTypes: [],
+      })
+    ).toThrow();
+    expect(
+      assessmentInputSchema.parse({
+        ...VALID_INPUT,
+        hasLoans: true,
+        loanTypes: ['home', 'personal'],
+      }).loanTypes
+    ).toEqual(['home', 'personal']);
+  });
+
+  it('rejects loan types when hasLoans is false and rejects unknown loan types', () => {
+    expect(() =>
+      assessmentInputSchema.parse({
+        ...VALID_INPUT,
+        loanTypes: ['home'],
+      })
+    ).toThrow();
+    expect(() =>
+      assessmentInputSchema.parse({
+        ...VALID_INPUT,
+        hasLoans: true,
+        loanTypes: ['unknown'],
+      })
     ).toThrow();
   });
 });

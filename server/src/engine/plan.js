@@ -1,4 +1,4 @@
-import { RECOMMENDED_UTILISATION_PCT } from './config.js';
+import { LOAN_TYPES, RECOMMENDED_UTILISATION_PCT } from './config.js';
 
 export const ACTION_IDS = Object.freeze([
   'protect-payment-history',
@@ -24,10 +24,16 @@ export function buildPlan({
   utilisationPct,
   oldestAccountYears,
   enquiries6m,
+  hasLoans,
+  loanTypes,
 }) {
   const actions = [];
   const latePaymentLabel = lateCount === 1 ? 'late payment' : 'late payments';
   const enquiryLabel = enquiries6m === 1 ? 'recent enquiry' : 'recent enquiries';
+  const reportedLoanTypes = Object.keys(LOAN_TYPES)
+    .filter((type) => loanTypes.includes(type))
+    .map((type) => LOAN_TYPES[type]);
+  const loanList = reportedLoanTypes.join(', ');
 
   actions.push({
     id: 'protect-payment-history',
@@ -35,13 +41,21 @@ export function buildPlan({
     priority: lateCount > 0 ? 'high' : 'ongoing',
     reason:
       lateCount > 0
-        ? `Your report shows ${lateCount} ${latePaymentLabel} in the last 12 months. Check whether any account is still overdue.`
-        : 'On-time payments help maintain a healthy credit history.',
-    steps: [
-      'If an account is currently overdue, contact the lender and arrange to bring it current.',
-      'Set due-date reminders or autopay for at least the minimum payment.',
-      'Check a later report to confirm the payment history is updated.',
-    ],
+        ? `Your report shows ${lateCount} ${latePaymentLabel} in the last 12 months. Check whether any account is still overdue.${hasLoans ? ` You also reported: ${loanList}.` : ''}`
+        : hasLoans
+          ? `On-time payments on your reported ${loanList} help maintain a healthy credit history.`
+          : 'On-time payments help maintain a healthy credit history.',
+    steps: hasLoans
+      ? [
+          'Check due dates for each reported loan and contact the lender if an account is overdue.',
+          'Set reminders or autopay for at least the minimum due on each account.',
+          'Check a later report to confirm the loan payment history is reflected.',
+        ]
+      : [
+          'If an account is currently overdue, contact the lender and arrange to bring it current.',
+          'Set due-date reminders or autopay for at least the minimum payment.',
+          'Check a later report to confirm the payment history is updated.',
+        ],
     timeframe: 'Start now and keep the routine going.',
   });
 

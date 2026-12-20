@@ -212,6 +212,49 @@ select {
   font: inherit;
 }
 
+.loan-types-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.loan-types-fieldset legend {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.loan-type-picker summary {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.loan-type-options {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.loan-type-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.loan-type-options input[type='checkbox'] {
+  margin-top: 5px;
+  accent-color: var(--acc);
+}
+
 .field-error {
   margin: 4px 0 0;
   font-size: 12.5px;

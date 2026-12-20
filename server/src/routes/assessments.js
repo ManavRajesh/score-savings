@@ -9,7 +9,7 @@ import {
 } from '../db/assessmentsRepo.js';
 import { assess } from '../engine/assess.js';
 import { ACTION_IDS } from '../engine/plan.js';
-import { INPUT_LIMITS } from '../engine/config.js';
+import { INPUT_LIMITS, LOAN_TYPES } from '../engine/config.js';
 import { deviceAuth } from '../middleware/deviceAuth.js';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -57,8 +57,35 @@ export const assessmentInputSchema = z
       .int()
       .min(INPUT_LIMITS.enquiries6m.min)
       .max(INPUT_LIMITS.enquiries6m.max),
+    hasLoans: z.boolean(),
+    loanTypes: z.array(z.enum(Object.keys(LOAN_TYPES))).max(
+      Object.keys(LOAN_TYPES).length
+    ),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (new Set(input.loanTypes).size !== input.loanTypes.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['loanTypes'],
+        message: 'Loan types must not contain duplicates',
+      });
+    }
+    if (input.hasLoans && input.loanTypes.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['loanTypes'],
+        message: 'Select at least one loan type',
+      });
+    }
+    if (!input.hasLoans && input.loanTypes.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['loanTypes'],
+        message: 'Loan types must be empty when hasLoans is false',
+      });
+    }
+  });
 
 const listQuerySchema = z
   .object({
@@ -80,6 +107,8 @@ function hashAssessmentInput(input) {
     utilisationPct: input.utilisationPct,
     oldestAccountYears: input.oldestAccountYears,
     enquiries6m: input.enquiries6m,
+    hasLoans: input.hasLoans,
+    loanTypes: [...input.loanTypes].sort(),
   });
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }

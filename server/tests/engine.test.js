@@ -14,6 +14,8 @@ const BASE_INPUT = {
   utilisationPct: 65,
   oldestAccountYears: 2,
   enquiries6m: 3,
+  hasLoans: false,
+  loanTypes: [],
 };
 
 describe('credit coaching configuration', () => {
@@ -75,6 +77,17 @@ describe('buildPlan', () => {
     expect(
       actions.find((action) => action.id === 'lower-utilisation').paydownPaise
     ).toBe(2);
+  });
+
+  it('tailors payment-history guidance to the reported loan types', () => {
+    const actions = buildPlan({
+      ...BASE_INPUT,
+      hasLoans: true,
+      loanTypes: ['personal', 'home'],
+    });
+
+    expect(actions[0].reason).toContain('Home loan, Personal loan');
+    expect(actions[0].steps[0]).toContain('each reported loan');
   });
 });
 
