@@ -11,10 +11,15 @@ export default function InputForm({
   values,
   config,
   fieldErrors,
+  utilisationPct,
   onChange,
 }) {
   const { inputLimits } = config;
   const maxLimitRupees = Math.floor(inputLimits.limitPaise.max / 100);
+  const maxUsedRupees =
+    values.limitRupees === ''
+      ? maxLimitRupees
+      : Math.min(maxLimitRupees, Math.max(0, Number(values.limitRupees) || 0));
 
   return (
     <section className="card" aria-label="Your credit report details">
@@ -99,24 +104,24 @@ export default function InputForm({
       </div>
 
       <div className="field">
-        <label htmlFor="utilisationPct">
+        <label htmlFor="usedRupees">
           <span className="row">
-            <span>Share of card limit currently used</span>
-            <b>{values.utilisationPct}%</b>
+            <span>Amount of card limit currently used (₹)</span>
+            <b>{utilisationPct === null ? '—' : `${utilisationPct}%`}</b>
           </span>
         </label>
         <input
-          id="utilisationPct"
+          id="usedRupees"
           type="number"
-          min={inputLimits.utilisationPct.min}
-          max={inputLimits.utilisationPct.max}
+          min={0}
+          max={maxUsedRupees}
           step={1}
-          value={values.utilisationPct}
-          onChange={(e) => onChange('utilisationPct', e.target.value)}
+          value={values.usedRupees}
+          onChange={(e) => onChange('usedRupees', e.target.value)}
         />
-        {fieldErrors.utilisationPct && (
+        {fieldErrors.usedRupees && (
           <p className="field-error" role="alert">
-            {fieldErrors.utilisationPct}
+            {fieldErrors.usedRupees}
           </p>
         )}
       </div>

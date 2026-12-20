@@ -37,7 +37,7 @@ function buildInitialValues() {
     reportDate: '',
     lateCount: '',
     limitRupees: '',
-    utilisationPct: '',
+    usedRupees: '',
     oldestAccountYears: '',
     enquiries6m: '',
   };
@@ -99,20 +99,21 @@ export default function App() {
     return () => controller.abort();
   }, [loadConfig]);
 
-  const { fieldErrors, payload } = useMemo(() => {
+  const { fieldErrors, payload, utilisationPct } = useMemo(() => {
     if (!config || !values) {
-      return { fieldErrors: {}, payload: null };
+      return { fieldErrors: {}, payload: null, utilisationPct: null };
     }
 
     const errors = {};
     const { inputLimits } = config;
     const rawLimit = values.limitRupees === '' ? NaN : Number(values.limitRupees);
     const limitPaise = rupeesToPaise(rawLimit);
+    const rawUsed = values.usedRupees === '' ? NaN : Number(values.usedRupees);
+    const usedPaise = rupeesToPaise(rawUsed);
 
     const numericFields = [
       ['score', 'score'],
       ['lateCount', 'lateCount'],
-      ['utilisationPct', 'utilisationPct'],
       ['oldestAccountYears', 'oldestAccountYears'],
       ['enquiries6m', 'enquiries6m'],
     ];
@@ -141,18 +142,43 @@ export default function App() {
       errors.limitRupees = `Enter a credit limit between ${formatINR(inputLimits.limitPaise.min)} and ${formatINR(inputLimits.limitPaise.max)}.`;
     }
 
+    const usedMaxRupees = Math.floor(inputLimits.limitPaise.max / 100);
+    if (
+      !Number.isInteger(rawUsed) ||
+      rawUsed < 0 ||
+      rawUsed > usedMaxRupees
+    ) {
+      errors.usedRupees = `Enter a whole amount between ₹0 and ${formatINR(inputLimits.limitPaise.max)}.`;
+    } else if (
+      !errors.limitRupees &&
+      usedPaise > limitPaise
+    ) {
+      errors.usedRupees = 'Amount used cannot exceed the total credit-card limit.';
+    }
+
+    const utilisationPct =
+      Number.isInteger(rawUsed) &&
+      rawUsed >= 0 &&
+      rawUsed <= usedMaxRupees &&
+      !errors.limitRupees
+        ? limitPaise === 0
+          ? 0
+          : Math.round((usedPaise / limitPaise) * 100)
+        : null;
+
     if (Object.keys(errors).length > 0) {
-      return { fieldErrors: errors, payload: null };
+      return { fieldErrors: errors, payload: null, utilisationPct };
     }
 
     return {
       fieldErrors: {},
+      utilisationPct,
       payload: {
         score: Number(values.score),
         reportDate: values.reportDate,
         lateCount: Number(values.lateCount),
         limitPaise,
-        utilisationPct: Number(values.utilisationPct),
+        utilisationPct,
         oldestAccountYears: Number(values.oldestAccountYears),
         enquiries6m: Number(values.enquiries6m),
       },
@@ -277,6 +303,7 @@ export default function App() {
                 values={values}
                 config={config}
                 fieldErrors={fieldErrors}
+                utilisationPct={utilisationPct}
                 onChange={handleFieldChange}
               />
 
